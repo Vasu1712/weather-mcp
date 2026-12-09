@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AsOfMode, DateRange, Level, MetricKey, Weighting } from './api'
+import { api, errorMessage, type AgentUIContext, type AsOfMode, type DateRange, type Level, type MetricKey, type Weighting } from './api'
+import type { ChatMessage } from './components/AgentPanel'
 import { ControlBar, STUDY_END, STUDY_START } from './components/ControlBar'
 import { InspectorDrawer, type Tab } from './components/InspectorDrawer'
 import { MapView, type Mode } from './components/MapView'
@@ -51,6 +52,50 @@ export default function App() {
   const weather = useWeatherData(selection, dateRange, asOf, weighting, refreshTick)
   const mcp = useMcpData(dateRange, asOf, refreshTick)
   const health = useHealth(refreshTick)
+
+  // ---- Ask Agent: conversation lives here so it survives tab switches
+  const [chat, setChat] = useState<ChatMessage[]>([])
+  const [chatSending, setChatSending] = useState(false)
+  const chatId = useRef(0)
+
+  const agentContext = (): AgentUIContext => ({
+    start: dateRange.start,
+    end: dateRange.end,
+    as_of: asOf,
+    weighting,
+    ...(selection?.kind === 'region' ? { region_id: selection.regionId } : {}),
+    ...(selection?.kind === 'point' ? { lat: selection.lat, lon: selection.lon } : {}),
+  })
+
+  const contextLabel = [
+    selection?.kind === 'region'
+      ? selection.name
+      : selection?.kind === 'point'
+        ? `pin ${selection.lat.toFixed(3)}, ${selection.lon.toFixed(3)}`
+        : 'no selection',
+    dateRange.start === dateRange.end ? dateRange.start : `${dateRange.start} to ${dateRange.end}`,
+    asOf === 'latest' ? 'Latest Known' : 'As-Of D-1 12:00 IST',
+    weighting === 'pop' ? 'pop-weighted' : 'area-weighted',
+  ].join(' · ')
+
+  const sendChat = async (text: string) => {
+    const message = text.trim()
+    if (!message || chatSending) return
+    const history = chat
+      .filter((m) => !m.error && m.text)
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.text }))
+    setChat((c) => [...c, { id: ++chatId.current, role: 'user', text: message }])
+    setChatSending(true)
+    try {
+      const response = await api.agentChat({ message, ui_context: agentContext(), history })
+      setChat((c) => [...c, { id: ++chatId.current, role: 'assistant', text: response.answer, response }])
+    } catch (err) {
+      setChat((c) => [...c, { id: ++chatId.current, role: 'assistant', text: '', error: errorMessage(err) }])
+    } finally {
+      setChatSending(false)
+    }
+  }
 
   const drawerWidth = Math.min(DRAWER_WIDTH, viewportWidth - 2 * EDGE)
   const rightInset = drawerOpen ? drawerWidth + EDGE : 0
@@ -127,6 +172,15 @@ export default function App() {
         start={dateRange.start}
         end={dateRange.end}
         onClear={() => setSelection(null)}
+        chat={{
+          messages: chat,
+          sending: chatSending,
+          onSend: sendChat,
+          onClear: () => setChat([]),
+          status: health.data?.agent ?? null,
+          contextLabel,
+          hasPin: selection?.kind === 'point',
+        }}
       />
     </div>
   )

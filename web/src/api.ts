@@ -231,6 +231,13 @@ export interface McpResponse {
   series: McpRow[]
 }
 
+export interface AgentStatus {
+  mode: 'llm' | 'offline_fallback'
+  provider: string | null
+  model: string | null
+  reason: string | null
+}
+
 export interface HealthResponse {
   ok: boolean
   warehouse: string
@@ -238,6 +245,40 @@ export interface HealthResponse {
   mcp_ready: boolean
   reanalysis: { source_id: string; revision_rank: number; hours: number }[]
   forecast_runs: { run_time_utc: string; late_arrival: boolean }[]
+  agent?: AgentStatus
+}
+
+// ---------------------------------------------------------------- agent
+export interface AgentUIContext {
+  region_id?: string
+  lat?: number
+  lon?: number
+  start: string
+  end: string
+  as_of: AsOfMode
+  weighting: Weighting
+}
+
+export interface AgentToolCall {
+  name: string
+  arguments: Record<string, unknown>
+  ok: boolean
+  source_id: string | null
+  as_of: string | null
+  error: string | null
+}
+
+export interface AgentResponse {
+  answer: string
+  mode: 'llm' | 'offline_fallback'
+  answered_by: 'llm' | 'offline_template' | 'guardrail'
+  provider: string | null
+  model: string | null
+  tools_used: AgentToolCall[]
+  dq_flags: { code: string; severity: Severity; label: string }[]
+  grounding: { checked: number; unverified: string[]; action: string }
+  notes: string[]
+  elapsed_ms: number
 }
 
 // ---------------------------------------------------------------- fetch layer
@@ -251,12 +292,17 @@ export class ApiError extends Error {
 
 type Params = Record<string, string | number | undefined>
 
-async function getJson<T>(path: string, params: Params, signal?: AbortSignal): Promise<T> {
+async function getJson<T>(path: string, params: Params, signal?: AbortSignal, body?: unknown): Promise<T> {
   const qs = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) if (v !== undefined) qs.set(k, String(v))
   let res: Response
   try {
-    res = await fetch(`/api/${path}${qs.size ? `?${qs}` : ''}`, { signal })
+    res = await fetch(
+      `/api/${path}${qs.size ? `?${qs}` : ''}`,
+      body === undefined
+        ? { signal }
+        : { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    )
   } catch (err) {
     if (signal?.aborted) throw err
     throw new ApiError(0, 'API unreachable. Start it with: python3 src/api.py (port 8010)')
@@ -310,6 +356,11 @@ export const api = {
 
   mcpForecast: (p: WindowParams, signal?: AbortSignal) =>
     getJson<McpResponse>('mcp/forecast', { start: p.start, end: p.end, as_of: p.asOf }, signal),
+
+  agentChat: (
+    body: { message: string; ui_context: AgentUIContext; history: { role: 'user' | 'assistant'; content: string }[] },
+    signal?: AbortSignal,
+  ) => getJson<AgentResponse>('agent/chat', {}, signal, body),
 }
 
 export function errorMessage(err: unknown): string {

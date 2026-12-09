@@ -1,4 +1,4 @@
-# India Weather & IEX MCP Data Platform (Assignment 2)
+# India Weather & IEX MCP Data Platform
 
 A reproducible, local-first weather data product and electricity Market Clearing Price (MCP) forecasting platform covering **Andhra Pradesh (featuring coastal Visakhapatnam / Vizag)**, **Sikkim (small & hilly Himalayan state)**, and **NCT of Delhi (dense urban demand center)** over **May 10–16, 2025** (with 10 daily `00 UTC` forecast runs from **May 7–16, 2025** and 105 days of real IEX DAM market data from **Feb 1–May 16, 2025**).
 
@@ -29,7 +29,10 @@ india_weather_mcp_platform/
 │   ├── mcp_forecasting.py             # IEX DAM MCP forecasting (5 models, Operational vs Oracle weather)
 │   ├── weather_agent.py               # Curated-data Q&A agent with provenance & quality caveats
 │   ├── run_all.py                     # One-command offline runner
-│   ├── api.py                         # Read-only FastAPI service over the warehouse (web UI backend)
+│   ├── weather_service.py             # Query layer shared by the API and the agent (as-of, flags, provenance)
+│   ├── api.py                         # FastAPI routes over weather_service + POST /api/agent/chat
+│   ├── agent_tools.py                 # 4 typed read-only agent tools + region resolver + plain-language flags
+│   ├── agent.py                       # Dual-mode Q&A agent: tool-calling LLM or deterministic offline fallback
 │   └── revision_demo.py               # Live revision / late-run demos against the real warehouse
 └── web/                               # Vite + React + TypeScript + Tailwind + MapLibre + Recharts UI
 ```
@@ -87,6 +90,7 @@ background and the boundaries, charts, and data still work.
 | `GET /api/weather/region` | `region_id, start, end, as_of, weighting=area\|pop` | Hourly actual vs forecast, `lead_time_hours`, `revision_rank`, `source_id`, DQ flags, error stats, grid cells |
 | `GET /api/weather/point` | `lat, lon, start, end, as_of` | Bilinear (or coastal land-only IDW) series + `source_id`, `nearest_grid_km`, `land_mask_fallback`, DQ flags |
 | `GET /api/mcp/forecast` | `start, end, as_of` | Hourly `actual_mcp`, `predicted_mcp`, `baseline_mcp`, window MAE/RMSE, top drivers |
+| `POST /api/agent/chat` | `{message, ui_context?, history?}` | `answer` (markdown), `mode` (`llm` / `offline_fallback`), `tools_used`, `dq_flags` |
 
 - `start`/`end` are IST dates or ISO timestamps (naive = IST). Default window: 10–16 May 2025.
 - `as_of=latest` serves everything known now. `as_of=gate_closure` limits each IST delivery day D to forecast runs
@@ -112,6 +116,49 @@ background and the boundaries, charts, and data still work.
    (`late_arrival`).
 7. `python3 src/revision_demo.py reset` rebuilds the warehouse from Bronze (~10 s).
    `python3 src/revision_demo.py status` shows the current state.
+
+## Ask Agent (curated-data Q&A)
+
+The **Ask Agent** tab in the inspector answers questions from the warehouse only, through four read-only
+tools in `src/agent_tools.py`: `get_region_weather`, `get_point_weather`, `compare_forecast_vs_actual` and
+`get_mcp_forecast`. They call the same `weather_service.py` functions as the map, so the agent and the map
+always agree. Each tool returns a compact `{metrics, provenance, dq_flags}` envelope, and informal names
+resolve deterministically (Vizag → Visakhapatnam, AP → Andhra Pradesh, Gangtok → East District, Sikkim).
+
+| Mode | When | How |
+| :--- | :--- | :--- |
+| `llm` | A local Ollama server is running, or `GEMINI_API_KEY` / `OPENAI_API_KEY` is set | Tool-calling loop, max 3 tool calls per question; the map state (region / pin, dates, as-of, weighting) is passed as hidden context |
+| `offline_fallback` | No LLM configured, or a call fails mid-question | Keyword/regex intent extraction calls the same tools and answers from templates |
+
+```bash
+ollama serve & ollama pull qwen2.5:7b    # or qwen3.5:9b / llama3.1: any installed model is auto-detected
+# or: export GEMINI_API_KEY=...  /  export OPENAI_API_KEY=...   (restart python3 src/api.py after setting)
+```
+
+Optional settings: `AGENT_PROVIDER=auto|ollama|gemini|openai|offline`, `OLLAMA_HOST`, `OLLAMA_MODEL`,
+`GEMINI_MODEL` (default `gemini-2.5-flash`), `OPENAI_MODEL` (default `gpt-4.1-mini`), `OPENAI_BASE_URL`.
+The backend is re-detected every 15 s, so stopping Ollama switches the UI to the offline fallback on the next
+question.
+
+Guardrails in both modes, enforced in code as well as in the system prompt:
+- **Zero invented numbers:** every figure in an LLM answer must appear in a tool result. Otherwise the model
+  gets one rewrite, then its text is replaced by the template answer.
+- **Scope:** places outside AP / Sikkim / Delhi are refused before any model call. Dates outside 10–16 May
+  2025 get an explicit boundary note, and dates written in the question override the model's choice of window.
+- **Provenance & limitations:** the "Provenance & trust" list (source_id, Latest Known vs As-Of, spatial method,
+  each DQ flag in plain words) is generated from the tool results, so it is always present.
+- **Format:** 2–4 sentences of prose; lists the model writes are folded back into sentences.
+
+The platform stores **ECMWF IFS 00 UTC** forecasts (`ECMWF_IFS_00Z`), not GFS; questions that say "GFS" get
+that correction.
+
+Checklist commands (with the API running):
+1. Terrain and coastline: ask about Sikkim and Vizag; expect `complex_terrain_warning` and `coastal_fallback`.
+2. Revision: `python3 src/revision_demo.py prelim`, then ask "What was the temperature in Vizag on 15 May?"
+   (`ERA5T_PRELIM`). Then `python3 src/revision_demo.py final` and ask again (`ERA5_FINAL` v2). Finish with
+   `python3 src/revision_demo.py reset`.
+3. Out of scope: "What was the temperature in Mumbai yesterday?" is refused by the scope guardrail.
+4. Offline: stop Ollama (or start the API with `AGENT_PROVIDER=offline`); answers switch to `offline_fallback`.
 
 ## Key Outputs Generated
 
