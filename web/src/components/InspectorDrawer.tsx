@@ -1,15 +1,16 @@
-import { ChartLine, ChevronLeft, ChevronRight, CloudSun, Info, MapPin, TriangleExclamationPoint, Zap } from 'lucide-react'
+import { Bot, ChartLine, ChevronLeft, ChevronRight, CloudSun, Info, MapPin, TriangleExclamationPoint, Zap } from 'lucide-react'
 import { useMemo } from 'react'
-import type { MetricKey, WeatherResponse } from '../api'
+import type { AgentStatus, MetricKey, WeatherResponse } from '../api'
 import type { McpState, Selection, WeatherState } from '../hooks/useInspectorData'
 import { HOUR_FLAG_LABEL } from '../lib/flags'
 import { formatNumber, formatRun, formatSigned, windowMs } from '../lib/format'
 import { METRIC_ORDER, METRICS } from '../lib/metrics'
+import { AgentPanel, type ChatMessage } from './AgentPanel'
 import { McpPanel } from './McpPanel'
 import { ProvenanceBanner } from './ProvenanceBanner'
 import { TimeSeriesChart, type ChartRow, type SeriesSpec } from './TimeSeriesChart'
 
-export type Tab = 'weather' | 'mcp'
+export type Tab = 'weather' | 'mcp' | 'agent'
 
 interface Props {
   open: boolean
@@ -25,6 +26,15 @@ interface Props {
   start: string
   end: string
   onClear: () => void
+  chat: {
+    messages: ChatMessage[]
+    sending: boolean
+    onSend: (text: string) => void
+    onClear: () => void
+    status: AgentStatus | null
+    contextLabel: string
+    hasPin: boolean
+  }
 }
 
 export function InspectorDrawer(p: Props) {
@@ -51,6 +61,7 @@ export function InspectorDrawer(p: Props) {
           [
             ['weather', 'Weather & Trust', CloudSun],
             ['mcp', 'MCP Forecast', Zap],
+            ['agent', 'Ask Agent', Bot],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -59,7 +70,7 @@ export function InspectorDrawer(p: Props) {
             onClick={() => p.setTab(id)}
             aria-selected={p.tab === id}
             role="tab"
-            className={`-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] font-medium ${
+            className={`-mb-px flex items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-[13px] font-medium ${
               p.tab === id ? 'border-ink text-ink' : 'border-transparent text-ink-2 hover:text-ink'
             }`}
           >
@@ -72,15 +83,19 @@ export function InspectorDrawer(p: Props) {
         </button>
       </div>
 
-      <div className="scrollbar-thin flex-1 overflow-y-auto">
-        {p.tab === 'weather' ? (
-          <WeatherTab {...p} />
-        ) : (
-          <div className="p-3">
-            <McpPanel state={p.mcp} start={p.start} end={p.end} />
-          </div>
-        )}
-      </div>
+      {p.tab === 'agent' ? (
+        <AgentPanel {...p.chat} />
+      ) : (
+        <div className="scrollbar-thin flex-1 overflow-y-auto">
+          {p.tab === 'weather' ? (
+            <WeatherTab {...p} />
+          ) : (
+            <div className="p-3">
+              <McpPanel state={p.mcp} start={p.start} end={p.end} />
+            </div>
+          )}
+        </div>
+      )}
     </aside>
   )
 }
