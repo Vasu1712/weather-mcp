@@ -20,15 +20,18 @@ india_weather_mcp_platform/
 │   └── warehouse/
 │       └── weather_mcp.duckdb         # Populated Medallion DuckDB warehouse
 ├── outputs/                           # Analytical CSVs, demo JSON, agent transcript, 3 PNG charts
-└── src/
-    ├── config.py                      # Scope, bounds, source priority, population weights
-    ├── acquire_data.py                # Live downloader (optional; Bronze samples are pre-bundled)
-    ├── spatial_weights.py             # Equal-area intersection, coastal mask, small-district IDW
-    ├── pipeline.py                    # Bronze -> Silver -> Gold DuckDB ETL + point & as-of APIs
-    ├── demos.py                       # Reproducible tests: idempotency, revisions, late runs, point/as-of
-    ├── mcp_forecasting.py             # IEX DAM MCP forecasting (5 models, Operational vs Oracle weather)
-    ├── weather_agent.py               # Curated-data Q&A agent with provenance & quality caveats
-    └── run_all.py                     # One-command offline runner
+├── src/
+│   ├── config.py                      # Scope, bounds, source priority, population weights
+│   ├── acquire_data.py                # Live downloader (optional; Bronze samples are pre-bundled)
+│   ├── spatial_weights.py             # Equal-area intersection, coastal mask, small-district IDW
+│   ├── pipeline.py                    # Bronze -> Silver -> Gold DuckDB ETL + point & as-of APIs
+│   ├── demos.py                       # Reproducible tests: idempotency, revisions, late runs, point/as-of
+│   ├── mcp_forecasting.py             # IEX DAM MCP forecasting (5 models, Operational vs Oracle weather)
+│   ├── weather_agent.py               # Curated-data Q&A agent with provenance & quality caveats
+│   ├── run_all.py                     # One-command offline runner
+│   ├── api.py                         # Read-only FastAPI service over the warehouse (web UI backend)
+│   └── revision_demo.py               # Live revision / late-run demos against the real warehouse
+└── web/                               # Vite + React + TypeScript + Tailwind + MapLibre + Recharts UI
 ```
 
 ## Setup & Reproduction (Offline)
@@ -55,9 +58,64 @@ python3 src/weather_agent.py     # Run curated-data Q&A agent examples
 python3 src/acquire_data.py      # (Optional, requires internet) Re-download live Bronze data from Open-Meteo
 ```
 
+## Web UI (Map + Trust Inspector)
+
+A single-screen explorer over the warehouse: a MapLibre map of the three states, a floating control bar,
+and an inspector drawer with provenance badges, data-quality pills, and actual-vs-forecast charts.
+The browser only talks to the FastAPI service; nothing reads the CSV outputs.
+
+```bash
+# Once: build the warehouse (incl. the gold_mcp_* tables the MCP tab reads) and install the UI
+python3 src/run_all.py
+cd web && npm install && cd ..
+
+# Terminal 1: API on http://127.0.0.1:8010 (read-only; one short DuckDB connection per request)
+python3 src/api.py
+
+# Terminal 2: UI on http://localhost:5173 (proxies /api to port 8010)
+cd web && npm run dev
+```
+
+Single-process alternative: `cd web && npm run build`, then `python3 src/api.py` serves the built UI at
+http://127.0.0.1:8010. Set `PORT=...` to move the API, and `API_URL=http://host:port npm run dev` to point the
+dev server at it. The map uses Carto/OpenFreeMap basemaps (no API key); offline, it falls back to a plain
+background and the boundaries, charts, and data still work.
+
+| Endpoint | Parameters | Returns |
+| :--- | :--- | :--- |
+| `GET /api/boundaries` | `level=district\|state` | GeoJSON with `region_id`, `name`, `is_coastal`, `terrain_flag`, trust category, masked ocean cells |
+| `GET /api/weather/region` | `region_id, start, end, as_of, weighting=area\|pop` | Hourly actual vs forecast, `lead_time_hours`, `revision_rank`, `source_id`, DQ flags, error stats, grid cells |
+| `GET /api/weather/point` | `lat, lon, start, end, as_of` | Bilinear (or coastal land-only IDW) series + `source_id`, `nearest_grid_km`, `land_mask_fallback`, DQ flags |
+| `GET /api/mcp/forecast` | `start, end, as_of` | Hourly `actual_mcp`, `predicted_mcp`, `baseline_mcp`, window MAE/RMSE, top drivers |
+
+- `start`/`end` are IST dates or ISO timestamps (naive = IST). Default window: 10–16 May 2025.
+- `as_of=latest` serves everything known now. `as_of=gate_closure` limits each IST delivery day D to forecast runs
+  issued by **D-1 12:00 IST** (the IEX DAM bid deadline). An ISO timestamp gives a fixed point in time.
+- Actuals are always the best reanalysis known now; in as-of views each hour says whether it had been
+  published by the cut-off (`hindsight_actuals`). The MCP tab uses ERA5 weather for `latest` (oracle) and the
+  D-1 ECMWF forecast for `gate_closure` (operational).
+- Interactive docs: http://127.0.0.1:8010/docs
+
+### Walkthrough script
+
+1. **Vizag (AP)** preset: `coastal_fallback`. The 3 Bay of Bengal cells removed by the land-sea mask are drawn
+   crossed out on the map.
+2. **Sikkim** preset: `complex_terrain_warning` (grid nodes span ~950 to ~5,900 m). Toggle **Pop · demand**
+   to see the +6.7 °C population-weighted shift.
+3. **Drop pin** on a solar park (e.g. NP Kunta, Anantapur, 14.03 N 78.43 E): bilinear point series against the
+   Anantapur district average. A pin on the Vizag coast shows the land-only fallback.
+4. Switch **As-of** to *D-1 12:00 IST gate*: forecast lead times jump to 19–42 h and the error grows.
+5. Live revision: run `python3 src/revision_demo.py prelim`, click **Reload** (Vizag shows `ERA5T_PRELIM` for
+   15 May), then `python3 src/revision_demo.py final`, then **Reload** (`ERA5_FINAL` v2 supersedes v1).
+6. Late run (keep As-of on gate closure): `python3 src/revision_demo.py drop-run`, then **Reload** (15 May falls
+   back to the 13 May run, `stale_run`). Then `python3 src/revision_demo.py late-run`, then **Reload**
+   (`late_arrival`).
+7. `python3 src/revision_demo.py reset` rebuilds the warehouse from Bronze (~10 s).
+   `python3 src/revision_demo.py status` shows the current state.
+
 ## Key Outputs Generated
 
-- `data/warehouse/weather_mcp.duckdb`: Queryable SQL warehouse (`bronze_*`, `silver_*`, `gold_*`, `dim_*`, `meta_ingestion_log`).
+- `data/warehouse/weather_mcp.duckdb`: Queryable SQL warehouse (`bronze_*`, `silver_*`, `gold_*`, `dim_*`, `meta_ingestion_log`), including `gold_mcp_predictions`, `gold_mcp_model_metrics` and `gold_mcp_feature_importance` for the web UI.
 - `outputs/demo_results.json`: Verified pass/fail assertions for idempotent reruns, reanalysis revision (`v1 preliminary` → `v2 final`), and out-of-order late forecast arrival.
 - `outputs/mcp_model_comparison.csv` & `outputs/mcp_test_predictions.csv`: Hourly IEX DAM MCP forecast evaluation under Operational (D-1 ECMWF forecast) vs. Oracle (ERA5 actual) weather.
 - `outputs/fig1_forecast_skill_by_lead.png`, `outputs/fig2_regional_weather_profiles.png`, `outputs/fig3_mcp_forecast_vs_actual.png`: Publication-ready diagnostic plots.

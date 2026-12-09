@@ -124,6 +124,38 @@ def _build_weather_features(con: duckdb.DuckDBPyConnection, use_forecast_for_tes
     return full_wx
 
 
+def _pred_col(model_name: str) -> str:
+    """'Persistence (t-24h)' -> 'pred_persistence_t_24h' (column naming used in the CSV outputs)."""
+    return "pred_" + (
+        model_name.lower()
+        .replace(" ", "_")
+        .replace("(", "")
+        .replace(")", "")
+        .replace("+", "and")
+        .replace("-", "_")
+    )
+
+
+def _persist_to_warehouse(preds: pd.DataFrame, metrics: pd.DataFrame, importances: pd.DataFrame) -> None:
+    """Store test-window predictions (both weather regimes), metrics and GBR importances as Gold tables.
+
+    The web API (src/api.py) serves the MCP tab from these tables instead of the CSV outputs.
+    """
+    con = duckdb.connect(str(DB_PATH))
+    try:
+        for table, df in (
+            ("gold_mcp_predictions", preds),
+            ("gold_mcp_model_metrics", metrics),
+            ("gold_mcp_feature_importance", importances),
+        ):
+            con.register("tmp_mcp_df", df)
+            con.execute(f"CREATE OR REPLACE TABLE {table} AS SELECT * FROM tmp_mcp_df")
+            con.unregister("tmp_mcp_df")
+    finally:
+        con.close()
+    print("[Warehouse] Stored MCP predictions, metrics and feature importances in gold_mcp_* tables.")
+
+
 def run_mcp_forecasting() -> dict:
     """Train, evaluate, and save MCP forecasting results under Operational vs Oracle weather."""
     OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -169,6 +201,8 @@ def run_mcp_forecasting() -> dict:
     all_metrics = []
     oper_preds_df = None
     feat_imp_df = None
+    regime_preds = []        # per-regime test predictions, persisted to the warehouse for the API
+    regime_importances = []
 
     for regime_name, wx_df in [
         ("Operational (D-1 ECMWF Forecast)", wx_oper),
@@ -229,18 +263,22 @@ def run_mcp_forecasting() -> dict:
                 }
             )
 
+        regime_df = test[
+            ["valid_time_utc", "valid_time_ist", "hour_ist", "is_evening_peak", "mcp_rs_mwh",
+             "temp_delhi", "temp_vizag", "cdd_delhi", "cdd_vizag", "ghi_vizag"]
+        ].copy()
+        for mname, yhat in preds.items():
+            regime_df[_pred_col(mname)] = np.round(yhat, 2)
+        regime_df.insert(0, "weather_regime", regime_name)
+        regime_preds.append(regime_df)
+        regime_importances.append(
+            pd.DataFrame({"weather_regime": regime_name, "feature": resid_features, "importance": gbr.feature_importances_})
+        )
+
         if regime_name.startswith("Operational"):
             oper_preds_df = test[["valid_time_utc", "valid_time_ist", "hour_ist", "mcp_rs_mwh", "temp_delhi", "ghi_vizag"]].copy()
             for mname, yhat in preds.items():
-                col = "pred_" + (
-                    mname.lower()
-                    .replace(" ", "_")
-                    .replace("(", "")
-                    .replace(")", "")
-                    .replace("+", "and")
-                    .replace("-", "_")
-                )
-                oper_preds_df[col] = np.round(yhat, 2)
+                oper_preds_df[_pred_col(mname)] = np.round(yhat, 2)
             feat_imp_df = (
                 pd.DataFrame({"feature": resid_features, "importance": gbr.feature_importances_})
                 .sort_values("importance", ascending=False)
@@ -259,6 +297,11 @@ def run_mcp_forecasting() -> dict:
 
     _generate_charts(con, oper_preds_df, feat_imp_df)
     con.close()
+    _persist_to_warehouse(
+        pd.concat(regime_preds, ignore_index=True),
+        metrics_df,
+        pd.concat(regime_importances, ignore_index=True),
+    )
     return {
         "metrics": all_metrics,
         "top_features": feat_imp_df.head(10).to_dict(orient="records"),

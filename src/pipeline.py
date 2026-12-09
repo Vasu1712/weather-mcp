@@ -409,9 +409,10 @@ def ingest_era5_file(
           AND tgt.is_current = TRUE
     """, [pub_ts])
 
-    # Insert new version rows (idempotent on PK)
+    # Insert new version rows (idempotent on PK). BY NAME: the DataFrame's column order
+    # (dq_issues before dq_flag) differs from the table's, so a positional insert swaps them.
     con.execute("""
-        INSERT OR REPLACE INTO silver_grid_reanalysis
+        INSERT OR REPLACE INTO silver_grid_reanalysis BY NAME
         SELECT * FROM tmp_sil_era5
     """)
 
@@ -497,7 +498,7 @@ def ingest_ecmwf_file(
     sil, audit_rows = _apply_dq_checks(sil, is_forecast=True)
 
     con.register("tmp_sil_fc", sil)
-    con.execute("INSERT OR REPLACE INTO silver_grid_forecasts SELECT * FROM tmp_sil_fc")
+    con.execute("INSERT OR REPLACE INTO silver_grid_forecasts BY NAME SELECT * FROM tmp_sil_fc")
     con.register("tmp_audit_fc", pd.DataFrame(audit_rows))
     con.execute("INSERT INTO silver_dq_audit SELECT * FROM tmp_audit_fc")
     con.execute(
