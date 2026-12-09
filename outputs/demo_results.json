@@ -1,0 +1,87 @@
+{
+  "demo_1_idempotent_rerun": {
+    "before": {
+      "bronze_era5": 32928,
+      "silver_reanalysis": 32928,
+      "silver_forecasts": 188160,
+      "gold_region_hourly": 10920
+    },
+    "after": {
+      "bronze_era5": 32928,
+      "silver_reanalysis": 32928,
+      "silver_forecasts": 188160,
+      "gold_region_hourly": 10920
+    },
+    "duplicates": 0
+  },
+  "demo_2_reanalysis_revision": {
+    "v1_avg_temp": 28.65,
+    "v2_avg_temp": 26.85,
+    "silver_versions": [
+      {
+        "revision_version": 1,
+        "revision_status": "preliminary",
+        "is_current": false,
+        "rows": 4704,
+        "superseded_rows": 4704
+      },
+      {
+        "revision_version": 2,
+        "revision_status": "final",
+        "is_current": true,
+        "rows": 4704,
+        "superseded_rows": 0
+      }
+    ]
+  },
+  "demo_3_late_forecast_run": {
+    "run_summary": [
+      {
+        "run_time_utc": "2025-05-14 05:30:00+05:30",
+        "ingested_at_utc": "2025-05-15 14:30:00+05:30",
+        "is_late_arrival": true,
+        "grid_hours": 18816
+      },
+      {
+        "run_time_utc": "2025-05-15 05:30:00+05:30",
+        "ingested_at_utc": "2025-05-15 11:30:00+05:30",
+        "is_late_arrival": false,
+        "grid_hours": 18816
+      }
+    ]
+  },
+  "demo_4_point_and_as_of": {
+    "point_sites": [
+      {
+        "site": "Simhadri Solar/Thermal Park (near Vizag)",
+        "lat": 17.595,
+        "lon": 83.088,
+        "nearest_grid_km": 14.1,
+        "actual_midday_temp_c": 32.93,
+        "fc_48h_midday_temp_c": 35.87,
+        "actual_midday_ghi_wm2": 590.5,
+        "fc_48h_midday_ghi_wm2": 771.7
+      },
+      {
+        "site": "Gangtok City Center (Sikkim)",
+        "lat": 27.339,
+        "lon": 88.607,
+        "nearest_grid_km": 14.5,
+        "actual_midday_temp_c": 19.98,
+        "fc_48h_midday_temp_c": 21.07,
+        "actual_midday_ghi_wm2": 720.0,
+        "fc_48h_midday_ghi_wm2": 733.4
+      },
+      {
+        "site": "IGI Airport / T3 (Delhi)",
+        "lat": 28.556,
+        "lon": 77.1,
+        "nearest_grid_km": 15.9,
+        "actual_midday_temp_c": 39.66,
+        "fc_48h_midday_temp_c": 40.52,
+        "actual_midday_ghi_wm2": 819.0,
+        "fc_48h_midday_ghi_wm2": 800.6
+      }
+    ]
+  }
+}

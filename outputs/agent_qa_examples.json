@@ -1,0 +1,22 @@
+[
+  {
+    "question": "What was the curated weather in Vizag during May 10-16, 2025?",
+    "answer": "**Visakhapatnam Curated Weather (area_weighted, May 10\u201316, 2025):**\n- 2m Temp: mean **28.21 \u00b0C**, peak **34.97 \u00b0C**\n- 100m Wind: mean **2.54 m/s** | Peak Solar GHI: **919.1 W/m\u00b2** | Total Rain: **25.1 mm**\n**Provenance & Limitations:** Source=`open_meteo_era5` (final), spatial method=`land_area_weighted_intersection` (23 grid cells), trust_score=0.98. Note: Coastal land-mask applied (pure ocean grid centers excluded). Boundaries: geoBoundaries ADM2 (2021, ODbL 1.0)."
+  },
+  {
+    "question": "Compare forecast accuracy vs actuals for Sikkim across lead times.",
+    "answer": "**Forecast vs. ERA5 Actual Skill for Sikkim (May 10\u201316, 2025):**\n- Day 0 (0-23h): Temp MAE = **0.14 \u00b0C** (bias +0.01 \u00b0C), 100m Wind MAE = **0.07 m/s**, GHI MAE = **0.1 W/m\u00b2**\n- Day 1 (24-47h): Temp MAE = **0.31 \u00b0C** (bias +0.08 \u00b0C), 100m Wind MAE = **0.22 m/s**, GHI MAE = **16.5 W/m\u00b2**\n- Day 2 (48-71h): Temp MAE = **0.38 \u00b0C** (bias +0.02 \u00b0C), 100m Wind MAE = **0.21 m/s**, GHI MAE = **20.2 W/m\u00b2**\n- Day 3 (72-95h): Temp MAE = **0.4 \u00b0C** (bias +0.21 \u00b0C), 100m Wind MAE = **0.24 m/s**, GHI MAE = **19.7 W/m\u00b2**\n**Provenance & Limitations:** Compares 10 daily 00 UTC `open_meteo_ecmwf_ifs` runs against `open_meteo_era5` final reanalysis. ERA5 is itself a 0.25\u00b0 reanalysis (not raw IMD station gauges), so localized convective rain or urban heat islands can diverge."
+  },
+  {
+    "question": "What is the weather at the Simhadri Solar Park point 17.595, 83.088?",
+    "answer": "**Point Weather (17.595\u00b0N, 83.088\u00b0E) \u2014 May 10\u201316, 2025:**\n- Mean 2m Temp: **30.7 \u00b0C** (Max: 36.6 \u00b0C)\n- Peak Solar GHI: **935 W/m\u00b2** | Mean 100m Wind: **3.91 m/s**\n- Total Precipitation: **21.2 mm**\n**Provenance & Limitations:** Interpolated via 4-nearest land-cell IDW from `open_meteo_era5` (final v1); nearest grid node is **14.1 km** away (trust score: 0.98). Local microclimate/terrain effects below 0.25\u00b0 (~27 km) resolution are not resolved."
+  },
+  {
+    "question": "How well does our IEX DAM MCP forecasting model perform?",
+    "answer": "**IEX DAM MCP Forecast Performance (May 10\u201316, 2025):**\n- Best operational ML model (D-1 ECMWF forecast weather): **Residual Gradient Boosting** with RMSE = **\u20b91010.5/MWh**, MAPE = **9.85%**, and Evening Peak (18:00\u201322:00 IST) MAE = **\u20b9665.7/MWh** (beating 24h Persistence on RMSE \u20b91022.3, MAPE 9.89%, and Evening Peak MAE \u20b9720.3/MWh).\n- Overall 24h MAE: **\u20b9577.2/MWh** vs. Persistence **\u20b9454.8/MWh** (Persistence benefits from repeated hours pinned at the flat \u20b910,000/MWh CERC price cap).\n**Provenance & Limitations:** Trained on 98 days (2,190 hours) of real IEX DAM hourly MCP + ERA5 weather (Feb 1\u2013May 9, 2025) with zero future leakage. National MCP is driven by all-India demand/supply, coal/hydro outages, and transmission congestion beyond just 3 regions."
+  },
+  {
+    "question": "Show population-weighted demand weather for Andhra Pradesh.",
+    "answer": "**Andhra Pradesh Curated Weather (population_weighted, May 10\u201316, 2025):**\n- 2m Temp: mean **31.04 \u00b0C**, peak **37.83 \u00b0C**\n- 100m Wind: mean **3.22 m/s** | Peak Solar GHI: **889.3 W/m\u00b2** | Total Rain: **19.3 mm**\n**Provenance & Limitations:** Source=`open_meteo_era5` (final), spatial method=`population_weighted_districts` (160 grid cells), trust_score=0.98. Note: Population-weighted across ADM2 districts (Census 2011 -> 2025 proj.) for cooling/heating demand. Boundaries: geoBoundaries ADM2 (2021, ODbL 1.0)."
+  }
+]

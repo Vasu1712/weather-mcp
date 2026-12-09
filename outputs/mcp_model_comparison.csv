@@ -1,0 +1,11 @@
+weather_regime,model,train_hours,test_hours,mae_rs_mwh,rmse_rs_mwh,mape_pct,evening_peak_mae_rs_mwh
+Operational (D-1 ECMWF Forecast),Persistence (t-24h),2190,162,454.8,1022.3,9.89,720.3
+Operational (D-1 ECMWF Forecast),Residual Ridge,2190,162,665.6,1048.9,13.19,860.7
+Operational (D-1 ECMWF Forecast),Random Forest (Level),2190,162,807.3,1128.1,15.95,1101.9
+Operational (D-1 ECMWF Forecast),Residual Gradient Boosting,2190,162,577.2,1010.5,9.85,665.7
+Operational (D-1 ECMWF Forecast),Ensemble (Res-Ridge + Res-GBR),2190,162,615.0,1014.2,11.28,761.1
+Oracle (ERA5 Actual Weather),Persistence (t-24h),2190,162,454.8,1022.3,9.89,720.3
+Oracle (ERA5 Actual Weather),Residual Ridge,2190,162,676.2,1066.7,13.14,881.3
+Oracle (ERA5 Actual Weather),Random Forest (Level),2190,162,859.6,1141.1,16.57,1296.1
+Oracle (ERA5 Actual Weather),Residual Gradient Boosting,2190,162,584.9,1007.9,10.01,700.4
+Oracle (ERA5 Actual Weather),Ensemble (Res-Ridge + Res-GBR),2190,162,621.4,1022.7,11.27,780.3
