@@ -4,6 +4,78 @@ A reproducible, local-first weather data product and electricity Market Clearing
 
 All real Bronze datasets are bundled in `data/bronze/` and `data/boundaries/` so the entire pipeline, operational demonstrations, MCP forecasting module, and Q&A agent execute **100% offline without accessing live websites**.
 
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph SRC["1 · Upstream sources (snapshots bundled in data/, so everything runs offline)"]
+        direction LR
+        ERA5["ERA5 reanalysis<br/>Open-Meteo"]
+        IFS["ECMWF IFS<br/>00 UTC forecast runs"]
+        IEX["IEX Day-Ahead<br/>Market MCP"]
+        GEO["geoBoundaries<br/>ADM1 / ADM2"]
+        ERA5 ~~~ IFS ~~~ IEX ~~~ GEO
+    end
+
+    subgraph BUILD["2 · Offline build: python3 src/run_all.py"]
+        direction LR
+        SW["spatial_weights.py<br/>grid → district/state weights"]
+        PIPE["pipeline.py<br/>Bronze → Silver → Gold"]
+        MCPF["mcp_forecasting.py<br/>MCP price models"]
+        SW --> PIPE --> MCPF
+    end
+
+    subgraph STORE["3 · Storage"]
+        direction LR
+        DB[("DuckDB warehouse<br/>bronze_* · silver_* · gold_*")]
+        OUT["outputs/<br/>CSVs · charts"]
+        DEMO["revision_demo.py<br/>live revision demos"]
+        DEMO -- "writes revisions" --> DB ~~~ OUT
+    end
+
+    subgraph SERVE["4 · Serving: python3 src/api.py on port 8010"]
+        direction LR
+        SVC["weather_service.py<br/>shared query layer"]
+        TOOLS["agent_tools.py<br/>4 read-only tools"]
+        AGENT["agent.py<br/>LLM loop / offline fallback"]
+        API["api.py (FastAPI)<br/>/api/* endpoints"]
+        SVC --> TOOLS --> AGENT --> API
+        SVC --> API
+    end
+
+    subgraph UI["5 · Web UI: web/ (Vite + React)"]
+        direction LR
+        MAP["MapView<br/>MapLibre map"]
+        CTRL["ControlBar<br/>dates · as-of · weighting"]
+        DRAWER["InspectorDrawer<br/>Weather · MCP · Ask Agent"]
+        MAP ~~~ CTRL ~~~ DRAWER
+    end
+
+    LLM["LLM, optional<br/>Ollama · Gemini · OpenAI"]
+    TILES["Basemap tiles<br/>Carto · OpenFreeMap"]
+
+    SRC -. "acquire_data.py (optional re-download)" .-> BUILD
+    BUILD -- "Bronze · Silver · Gold + gold_mcp_*" --> STORE
+    STORE -- "read-only connection per request" --> SERVE
+    SERVE -- "JSON over /api" --> UI
+    SERVE -. "agent tool calls" .-> LLM
+    TILES -.-> UI
+
+    classDef optional stroke-dasharray: 5 4
+    class LLM,TILES optional
+```
+
+- **Build (batch, offline):** `run_all.py` turns the bundled raw files into the DuckDB warehouse
+  (Bronze → Silver → Gold) and stores the MCP model results in `gold_mcp_*`. `acquire_data.py` is only needed
+  to re-download fresh data.
+- **Serve (per request):** the API opens a short read-only connection for each request and queries through one
+  layer, `weather_service.py`. The map endpoints and the agent tools share it, so they always report the same
+  numbers.
+- **Live demos:** `revision_demo.py` writes to the warehouse while the API runs; **Reload** in the UI shows the
+  change.
+- **Dashed = optional, online:** an LLM for the Ask Agent tab, and basemap tiles for the map. Without them the
+  agent answers in offline-fallback mode and the map shows a plain background.
+
 ## Repository Layout
 
 ```text
