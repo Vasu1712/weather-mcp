@@ -1,5 +1,54 @@
 # India Weather & IEX MCP Data Platform — Design Explanation & Analytical Results
 
+```mermaid
+flowchart TB
+    subgraph SRC["1. Public Data Sources"]
+        S1["Open-Meteo ERA5 Reanalysis<br/>(Hourly Actuals, m/s)"]
+        S2["Open-Meteo ECMWF IFS Runs<br/>(10 Daily 00Z Forecasts, km/h)"]
+        S3["geoBoundaries India ADM1/ADM2<br/>(AP, Sikkim, Delhi Polygons)"]
+        S4["IEXInsiderMCP Dataset<br/>(15-min IEX DAM MCP & MCV)"]
+    end
+
+    subgraph BRZ["2. Bronze Layer — Raw & Immutable (Parquet + DuckDB)"]
+        B1["bronze_era5_raw<br/>bronze_ecmwf_raw<br/>bronze_iex_dam_raw"]
+        B2["meta_ingestion_log<br/>(SHA-256 Idempotency Registry)"]
+        B3["boundary_metadata.json<br/>(Source, License, 2011/2021 Vintage)"]
+    end
+
+    subgraph SLV["3. Silver Layer — Normalized, Bitemporal & Audited (DuckDB)"]
+        V1["silver_grid_reanalysis<br/>(SI Units, UTC+IST, Prelim -> Final Revisions)"]
+        V2["silver_grid_forecasts<br/>(km/h -> m/s, Lead Time, Late-Run Flag)"]
+        V3["silver_iex_hourly_mcp<br/>(Hourly IST/UTC, Rs/MWh)"]
+        V4["silver_dq_audit<br/>(Range, Dewpoint, Shear Checks & Trust Score)"]
+        V5["dim_spatial_weights & dim_district_population<br/>(EPSG:6933 Land-Area Mask + Small-District IDW)"]
+    end
+
+    subgraph GLD["4. Gold Layer — Curated Serving & Point-in-Time APIs"]
+        G1["gold_region_hourly_weather<br/>(29 Districts + 3 States: Area & Pop-Weighted)"]
+        G2["gold_forecast_vs_actual<br/>(Lead-Time Skill: Day 0 to Day 3)"]
+        G3["Python Query APIs<br/>(Point Interpolation & Zero-Leakage As-Of)"]
+    end
+
+    subgraph APP["5. Downstream Analytics & Consumers"]
+        A1["IEX DAM MCP Forecasting<br/>(Residual GBR, Ridge, RF, Persistence)"]
+        A2["WeatherDataAgent Q&A<br/>(Answers + Provenance & DQ Caveats)"]
+        A3["Operational Demos & Charts<br/>(Rerun, Revision, Late Run, Skill Plots)"]
+    end
+
+    S1 & S2 & S4 --> B1
+    B1 -.-> B2
+    S3 --> B3
+    B3 --> V5
+
+    B1 --> V1 & V2 & V3
+    V1 & V2 --> V4
+
+    V1 & V2 & V5 --> G1 & G2 & G3
+    G1 & G2 & V3 --> A1
+    G1 & G2 & G3 & A1 --> A2
+    G1 & G2 & G3 --> A3
+```
+
 ## 1. Executive Scope & Study Design
 
 This platform delivers a trustworthy, bitemporal hourly weather data product and Day-Ahead Market Clearing Price (MCP) forecasting module for Indian electricity demand and supply analysis.
